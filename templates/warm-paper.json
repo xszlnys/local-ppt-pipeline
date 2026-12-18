@@ -1,0 +1,24 @@
+{
+  "name": "暖纸",
+  "description": "深棕封面 + 米色纸面内容页，琥珀色强调",
+  "colors": {
+    "cover_bg": "2B2118",
+    "cover_soft": "40301F",
+    "cover_deep": "201810",
+    "cover_ink": "FBF6EC",
+    "cover_sub": "E8D4B8",
+    "cover_foot": "B39B7E",
+    "page_bg": "FAF6EE",
+    "page_ink": "2A221B",
+    "page_muted": "7C6B5A",
+    "accent": "C8742B",
+    "hairline": "E9DFCE"
+  },
+  "fonts": {
+    "heading": "Microsoft YaHei",
+    "body": "Microsoft YaHei"
+  },
+  "decor": "bars",
+  "kicker": "LOCAL AI DECK · DRAFT",
+  "footer": "AI 生成草稿 · 数字、日期、专名请人工核对"
+}

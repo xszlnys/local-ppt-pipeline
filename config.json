@@ -1,0 +1,20 @@
+{
+  "ollama_url": "http://127.0.0.1:11434",
+  "text_model": "qwen3.5:4b",
+  "vision_model": "qwen3.5:4b",
+  "imagegen_url": "http://127.0.0.1:8766",
+  "imagegen_script": "imagegen_service.py",
+  "comfy_root": "",
+  "content_slides": 4,
+  "image_size": { "width": 1024, "height": 1024 },
+  "image_steps": 8,
+  "max_images": 3,
+  "rewrite": true,
+  "vision_check": true,
+  "template": "deep-sea",
+  "shutdown_services_after_run": true,
+  "gpu": {
+    "vram_min_free_mb": 1024,
+    "temp_limit_c": 80
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "comfy_root": "D:/ComfyUI_windows_portable",
+  "text_model": "qwen3.5:4b",
+  "vision_model": "qwen3.5:4b"
+}

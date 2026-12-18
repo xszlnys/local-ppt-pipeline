@@ -1,0 +1,24 @@
+{
+  "name": "深海蓝",
+  "description": "深蓝封面 + 浅色内容页，青色强调",
+  "colors": {
+    "cover_bg": "0B2239",
+    "cover_soft": "14324F",
+    "cover_deep": "102A42",
+    "cover_ink": "FFFFFF",
+    "cover_sub": "B8D9EC",
+    "cover_foot": "6E9BB8",
+    "page_bg": "F7F9FB",
+    "page_ink": "142B3F",
+    "page_muted": "5B7388",
+    "accent": "2BB3E8",
+    "hairline": "E3EDF4"
+  },
+  "fonts": {
+    "heading": "Microsoft YaHei",
+    "body": "Microsoft YaHei"
+  },
+  "decor": "bubbles",
+  "kicker": "LOCAL AI DECK · DRAFT",
+  "footer": "AI 生成草稿 · 数字、日期、专名请人工核对"
+}

@@ -1,0 +1,24 @@
+{
+  "name": "水墨",
+  "description": "墨黑封面 + 宣纸内容页，朱砂红强调",
+  "colors": {
+    "cover_bg": "1B1B1B",
+    "cover_soft": "2C2B29",
+    "cover_deep": "131313",
+    "cover_ink": "F3F0E8",
+    "cover_sub": "CFC8BA",
+    "cover_foot": "8F887C",
+    "page_bg": "F5F2EA",
+    "page_ink": "1F1F1F",
+    "page_muted": "6B655C",
+    "accent": "A33A2E",
+    "hairline": "DFD8CA"
+  },
+  "fonts": {
+    "heading": "SimSun",
+    "body": "Microsoft YaHei"
+  },
+  "decor": "seal",
+  "kicker": "LOCAL AI DECK · 草稿",
+  "footer": "AI 生成草稿 · 数字、日期、专名请人工核对"
+}
