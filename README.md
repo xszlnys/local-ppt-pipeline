@@ -4,6 +4,35 @@
 
 定位很简单：**把「限载跑」的配方递出去**。核心观点、审美判断、事实核对、最终署名始终留给作者；生成出来的东西默认只是草稿。
 
+## 长什么样
+
+| 编辑部（一键界面默认） | 水墨（宣纸） |
+|---|---|
+| ![编辑部封面](docs/previews/editorial-cover.png) | ![水墨封面](docs/previews/inkwash-cover.png) |
+| ![编辑部内容页](docs/previews/editorial-content.png) | ![水墨内容页](docs/previews/inkwash-content.png) |
+
+这两套模板都是 `python-pptx` 原生形状，不是整页贴图；水墨模板还会自动给配图提示词追加水墨风格约束。
+
+## 局限 & 想找人试
+
+先说清楚，这不是能直接拿去交作业的成品：
+
+- **只在一种环境完整跑过**：Windows 11 + RTX 4070 Laptop 8GB + 16GB 内存 + PowerPoint。其他显卡、ARM、macOS、没有 PowerPoint 的情况都没验证。
+- **内容来自本地 4B 小模型**：会泛、会漏、会写错数字或专名；必须人工改写和核对。它只负责把草稿搭出来。
+- **版式很有限**：一页几条短要点，没有复杂图表、表格、动画、旁白；配图最多 3 张，生图风格不一定每次都稳。
+- **装起来偏重**：要 Ollama、ComfyUI 和约 16GB 模型权重；一键页面是 Windows PowerShell 的，其他平台要自己改。
+- **温度只盯显卡**：用 `nvidia-smi` 读 GPU 温度，读不了 CPU 温度；等降温最多等 20 分钟。
+- **模板不是可视化编辑器**：想改版式得改 `templates/*.json` 或 `deck.py`。
+
+**最想找人试这几件事：**
+
+1. 在别的 N 卡 / 8GB 以下显存上，能不能跑通？哪里先炸？
+2. 一键页面 + 冷却续跑在你的 Windows 上顺不顺？
+3. 本地 4B 写出来的内容，哪些地方最不能忍？
+4. 编辑部 / 水墨两套模板，哪个更像能直接拿给老师看的东西？
+
+愿意试的话，直接开个 issue，带上：系统版本、显卡和显存、Python / Ollama 版本、报错最后 20 行，以及 `output/jobs/<时间>/review/report.md`（记得先脱敏）。骂也行，别客气。
+
 ## 流水线
 
 ```
@@ -15,7 +44,7 @@
     Z-Image-Turbo FP8 (ComfyUI)  生成 1024×1024 配图（最多 3 张）
         ↓  可选：input/edits.json → FLUX.2 Klein 4B FP8 单参考图改图
         ↓  POST /free 释放 ComfyUI 显存
-    python-pptx 套模板排版（deep-sea / warm-paper / ink，16:9）
+    python-pptx 套模板排版（editorial / ink-wash / deep-sea / warm-paper / ink，16:9）
         ↓
     确定性检查（越界 / 重叠 / 溢出估算 / 字号 / 禁用词 / 长要点）
         ↓  PowerPoint 导出 PNG → qwen3.5:4b 视觉粗检
@@ -31,7 +60,7 @@
 - [Ollama](https://ollama.com/) 与 `qwen3.5:4b`（视觉抽查需要带视觉投影）
 - [ComfyUI portable](https://docs.comfy.org/zh/installation/comfyui_portable_windows) + 自定义节点无需额外安装（只用了 ComfyUI 内置节点）
 - Python 3.10+，依赖：`python-pptx`、`Pillow`
-- 微软雅黑 / 宋体等字体（只引用字体名，不随仓库分发；没有可在模板 JSON 里换成可用字体）
+- 中文字体（只引用字体名，不随仓库分发）：编辑部和正文用 Noto Serif SC / Noto Sans SC，水墨用 KaiTi / Noto Serif SC；没有可在模板 JSON 里换成可用字体
 - 装好之后全程离线也能跑
 
 ## 快速开始
