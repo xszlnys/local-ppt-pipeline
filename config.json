@@ -15,6 +15,9 @@
   "shutdown_services_after_run": true,
   "gpu": {
     "vram_min_free_mb": 1024,
-    "temp_limit_c": 80
+    "temp_limit_c": 80,
+    "temp_resume_c": 68,
+    "cooldown_poll_s": 10,
+    "cooldown_max_min": 20
   }
 }

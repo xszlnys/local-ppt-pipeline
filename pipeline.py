@@ -329,6 +329,99 @@ def free_comfy(run):
         run.event("comfy_free_failed", error=str(e))
 
 
+class ThermalPause(Exception):
+    """Raised when the card stays too hot after the cooldown wait."""
+
+
+def existing_image(path):
+    try:
+        return Path(path).exists() and Path(path).stat().st_size > 5000
+    except Exception:
+        return False
+
+
+def wait_for_cooldown(config, run, tag):
+    """Unload image models, wait until the GPU cools, then let the caller retry."""
+    limit = float(config["gpu"].get("temp_limit_c", 80))
+    resume_c = float(config["gpu"].get("temp_resume_c", max(50, limit - 12)))
+    poll_s = int(config["gpu"].get("cooldown_poll_s", 10))
+    max_s = int(config["gpu"].get("cooldown_max_min", 20)) * 60
+
+    free_comfy(run)
+    st = gpu_stats()
+    run.event(f"{tag}_cooldown_start", gpu=st, resume_c=resume_c)
+    log(f"温度 {st.get('temp_c', '?')}°C 超过 {limit:g}°C：先停手、卸掉生图模型，等降到 {resume_c:g}°C 以下再接着做。")
+    t0 = time.time()
+    last_note = 0.0
+    while time.time() - t0 < max_s:
+        time.sleep(poll_s)
+        st = gpu_stats()
+        if "temp_c" in st:
+            run.gpu_samples.append(st)
+            temp = st["temp_c"]
+            waited = time.time() - t0
+            if temp <= resume_c:
+                run.event(f"{tag}_cooldown_done", waited=round(waited, 1), gpu=st)
+                log(f"降到 {temp}°C 了，继续。")
+                return True
+            if waited - last_note >= 60:
+                log(f"还在等温度下降：{temp}°C（已经等了 {int(waited)} 秒，目标 ≤{resume_c:g}°C）")
+                last_note = waited
+    raise ThermalPause(f"温度等了 {max_s // 60} 分钟还没降下来，先暂停。凉了以后用「继续上次」接着做。")
+
+
+def _generate_one_image(base, prompt, w, h, steps, i, config, run):
+    """Generate one image; on high temperature wait for cooldown and retry instead of skipping."""
+    img_dir = run._out_dir / "images"
+    while True:
+        log(f"出图 {i}/{run._slide_total}：{prompt[:40]}…")
+        try:
+            resp = http_json(base + "/api/generate", {"prompt": prompt, "width": w, "height": h, "steps": steps, "seed": 0}, timeout=30)
+            pid = resp["prompt_id"]
+        except Exception as e:
+            run.event(f"image_{i}_submit_failed", error=str(e))
+            return None
+        t0 = time.time()
+        wait_reason = None
+        while time.time() - t0 < 420:
+            st = gpu_stats()
+            run.gpu_samples.append(st)
+            if st.get("temp_c", 0) > config["gpu"]["temp_limit_c"]:
+                run.event(f"image_{i}_temp_guard", gpu=st)
+                wait_for_cooldown(config, run, f"image_{i}")
+                ensure_imagegen(config, run)
+                wait_reason = "cooldown"
+                break
+            try:
+                res = http_json(base + f"/api/result?prompt_id={urllib.parse.quote(pid)}", timeout=15)
+            except Exception:
+                time.sleep(2)
+                continue
+            if res.get("error"):
+                run.event(f"image_{i}_failed", error=res["error"])
+                return None
+            if res.get("done"):
+                if not res.get("images"):
+                    run.event(f"image_{i}_failed", error="empty result")
+                    return None
+                img = res["images"][0]
+                q = urllib.parse.urlencode({"filename": img["filename"], "subfolder": img.get("subfolder", ""), "type": img.get("type", "output")})
+                try:
+                    data = http_bytes(base + "/image?" + q, timeout=60)
+                    path = img_dir / f"slide_{i:02d}.png"
+                    path.write_bytes(data)
+                    run.event(f"image_{i}_done", seconds=round(time.time() - t0, 1), path=str(path), gpu=gpu_stats())
+                    return str(path)
+                except Exception as e:
+                    run.event(f"image_{i}_download_failed", error=str(e))
+                    return None
+            time.sleep(2)
+        if wait_reason == "cooldown":
+            continue
+        run.event(f"image_{i}_timeout")
+        return None
+
+
 def generate_images(config, content, out_dir, run):
     base = config["imagegen_url"].rstrip("/")
     img_dir = out_dir / "images"
@@ -338,58 +431,24 @@ def generate_images(config, content, out_dir, run):
     images = []
     made = 0
     max_imgs = int(config.get("max_images", 3))
+    run._out_dir = out_dir
+    run._slide_total = len(content["slides"])
     for i, slide in enumerate(content["slides"], start=1):
         prompt = (slide.get("image_prompt") or "").strip()
         if not prompt or made >= max_imgs:
             images.append(None)
             continue
-        log(f"出图 {i}/{len(content['slides'])}：{prompt[:40]}…")
-        try:
-            resp = http_json(base + "/api/generate", {"prompt": prompt, "width": w, "height": h, "steps": steps, "seed": 0}, timeout=30)
-            pid = resp["prompt_id"]
-        except Exception as e:
-            run.event(f"image_{i}_submit_failed", error=str(e))
-            images.append(None)
-            continue
-        t0 = time.time()
-        done = False
-        result = None
-        while time.time() - t0 < 420:
-            st = gpu_stats()
-            if "free_mb" in st and st["free_mb"] < config["gpu"]["vram_min_free_mb"]:
-                pass
-            self_samples = st
-            run.gpu_samples.append(st)
-            if st.get("temp_c", 0) > config["gpu"]["temp_limit_c"]:
-                run.event(f"image_{i}_temp_guard", gpu=st)
-                break
-            try:
-                res = http_json(base + f"/api/result?prompt_id={urllib.parse.quote(pid)}", timeout=15)
-            except Exception:
-                time.sleep(2)
-                continue
-            if res.get("error"):
-                run.event(f"image_{i}_failed", error=res["error"])
-                break
-            if res.get("done"):
-                result = res
-                done = True
-                break
-            time.sleep(2)
-        if not done or not result or not result.get("images"):
-            images.append(None)
-            continue
-        img = result["images"][0]
-        q = urllib.parse.urlencode({"filename": img["filename"], "subfolder": img.get("subfolder", ""), "type": img.get("type", "output")})
-        try:
-            data = http_bytes(base + "/image?" + q, timeout=60)
-            path = img_dir / f"slide_{i:02d}.png"
-            path.write_bytes(data)
-            images.append(str(path))
+        existing = img_dir / f"slide_{i:02d}.png"
+        if existing_image(existing):
+            images.append(str(existing))
             made += 1
-            run.event(f"image_{i}_done", seconds=round(time.time() - t0, 1), path=str(path), gpu=gpu_stats())
-        except Exception as e:
-            run.event(f"image_{i}_download_failed", error=str(e))
+            run.event(f"image_{i}_reused", path=str(existing))
+            continue
+        path = _generate_one_image(base, prompt, w, h, steps, i, config, run)
+        if path:
+            images.append(path)
+            made += 1
+        else:
             images.append(None)
     free_comfy(run)
     return images
@@ -420,51 +479,65 @@ def apply_edits(config, images, out_dir, run, edits_file):
         if not prompt or idx < 0 or idx >= len(images) or not images[idx] or not Path(images[idx]).exists():
             run.event(f"edit_skip_slide_{k}")
             continue
-        t0 = time.time()
-        log(f"改图 第 {idx + 1} 页：{prompt[:40]}…")
-        try:
-            resp = http_json(base + "/api/edit", {
-                "image_path": str(images[idx]), "prompt": prompt, "seed": 0, "steps": 4}, timeout=30)
-            pid = resp["prompt_id"]
-        except Exception as e:
-            run.event(f"edit_{idx+1}_submit_failed", error=str(e))
-            continue
-        done, result = False, None
-        while time.time() - t0 < 420:
-            st = gpu_stats()
-            if "free_mb" in st:
-                run.gpu_samples.append(st)
-            if st.get("temp_c", 0) > config["gpu"]["temp_limit_c"]:
-                run.event(f"edit_{idx+1}_temp_guard", gpu=st)
-                break
-            try:
-                res = http_json(base + f"/api/result?prompt_id={urllib.parse.quote(pid)}", timeout=15)
-            except Exception:
-                time.sleep(2)
-                continue
-            if res.get("error"):
-                run.event(f"edit_{idx+1}_failed", error=res["error"])
-                break
-            if res.get("done"):
-                result, done = res, True
-                break
-            time.sleep(2)
-        if not done or not result or not result.get("images"):
-            continue
-        img = result["images"][0]
-        q = urllib.parse.urlencode({"filename": img["filename"], "subfolder": img.get("subfolder", ""), "type": img.get("type", "output")})
-        try:
-            data = http_bytes(base + "/image?" + q, timeout=60)
-            new_path = out_dir / "images" / f"slide_{idx+1:02d}_edited.png"
-            new_path.write_bytes(data)
+        new_path = out_dir / "images" / f"slide_{idx+1:02d}_edited.png"
+        if existing_image(new_path):
             old_path = images[idx]
             images[idx] = str(new_path)
-            note = {"slide": idx + 1, "prompt": prompt, "source": old_path, "edited": str(new_path),
-                    "seconds": round(time.time() - t0, 1)}
-            notes.append(note)
-            run.event(f"edit_{idx+1}_done", seconds=note["seconds"], path=str(new_path), gpu=gpu_stats())
-        except Exception as e:
-            run.event(f"edit_{idx+1}_download_failed", error=str(e))
+            notes.append({"slide": idx + 1, "prompt": prompt, "source": old_path, "edited": str(new_path),
+                          "seconds": 0, "resumed": True})
+            run.event(f"edit_{idx+1}_reused", path=str(new_path))
+            continue
+        while True:
+            log(f"改图 第 {idx + 1} 页：{prompt[:40]}…")
+            try:
+                resp = http_json(base + "/api/edit", {
+                    "image_path": str(images[idx]), "prompt": prompt, "seed": 0, "steps": 4}, timeout=30)
+                pid = resp["prompt_id"]
+            except Exception as e:
+                run.event(f"edit_{idx+1}_submit_failed", error=str(e))
+                break
+            t0 = time.time()
+            done, result, wait_reason = False, None, None
+            while time.time() - t0 < 420:
+                st = gpu_stats()
+                if "free_mb" in st:
+                    run.gpu_samples.append(st)
+                if st.get("temp_c", 0) > config["gpu"]["temp_limit_c"]:
+                    run.event(f"edit_{idx+1}_temp_guard", gpu=st)
+                    wait_for_cooldown(config, run, f"edit_{idx+1}")
+                    ensure_imagegen(config, run)
+                    wait_reason = "cooldown"
+                    break
+                try:
+                    res = http_json(base + f"/api/result?prompt_id={urllib.parse.quote(pid)}", timeout=15)
+                except Exception:
+                    time.sleep(2)
+                    continue
+                if res.get("error"):
+                    run.event(f"edit_{idx+1}_failed", error=res["error"])
+                    break
+                if res.get("done"):
+                    result, done = res, True
+                    break
+                time.sleep(2)
+            if wait_reason == "cooldown":
+                continue
+            if not done or not result or not result.get("images"):
+                break
+            img = result["images"][0]
+            q = urllib.parse.urlencode({"filename": img["filename"], "subfolder": img.get("subfolder", ""), "type": img.get("type", "output")})
+            try:
+                data = http_bytes(base + "/image?" + q, timeout=60)
+                new_path.write_bytes(data)
+                old_path = images[idx]
+                images[idx] = str(new_path)
+                note = {"slide": idx + 1, "prompt": prompt, "source": old_path, "edited": str(new_path),
+                        "seconds": round(time.time() - t0, 1)}
+                notes.append(note)
+                run.event(f"edit_{idx+1}_done", seconds=note["seconds"], path=str(new_path), gpu=gpu_stats())
+            except Exception as e:
+                run.event(f"edit_{idx+1}_download_failed", error=str(e))
+            break
     free_comfy(run)
     return images, notes
 
@@ -610,6 +683,18 @@ def load_template(name):
     return tpl
 
 
+def apply_image_style(content, template):
+    """Append the template's image-style suffix to every visual prompt (idempotent)."""
+    style = str(template.get("image_style") or "").strip()
+    if not style:
+        return
+    for slide in content.get("slides", []):
+        prompt = str(slide.get("image_prompt") or "").strip()
+        if not prompt or style in prompt:
+            continue
+        slide["image_prompt"] = prompt.rstrip("。；; ") + "。" + style
+
+
 # ---------------- main ----------------
 def main():
     ap = argparse.ArgumentParser()
@@ -624,6 +709,7 @@ def main():
     ap.add_argument("--template", default="", help="templates/<name>.json 的名字或自定路径")
     ap.add_argument("--slides", type=int, default=0)
     ap.add_argument("--output", default="")
+    ap.add_argument("--resume", default="", help="已有的输出目录：接着没做完的图/排版继续跑")
     args = ap.parse_args()
 
     config = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
@@ -633,14 +719,6 @@ def main():
             config.update(json.loads(local_cfg.read_text(encoding="utf-8")))
         except Exception as e:
             log(f"config.local.json 读取失败，已忽略：{e}")
-    topic = args.topic.strip()
-    if not topic:
-        tf = Path(args.topic_file) if args.topic_file else ROOT / "input" / "topic.txt"
-        if not tf.exists():
-            sys.exit("缺少主题：用 --topic 传入，或在 input/topic.txt 里写主题")
-        topic = tf.read_text(encoding="utf-8").strip()
-    if not topic:
-        sys.exit("主题为空")
     if args.no_rewrite:
         config["rewrite"] = False
     if args.slides:
@@ -651,9 +729,47 @@ def main():
         config["vision_check"] = False
     if args.template:
         config["template"] = args.template
-    template = load_template(config.get("template", "deep-sea"))
-    out_dir = Path(args.output) if args.output else ROOT / "output" / "latest"
-    out_dir.mkdir(parents=True, exist_ok=True)
+
+    resume_dir = Path(args.resume).resolve() if args.resume else None
+    content = None
+    if resume_dir:
+        state_file = resume_dir / "state.json"
+        if not state_file.exists():
+            sys.exit(f"找不到续跑状态文件：{state_file}")
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        out_dir = resume_dir
+        topic = str(state.get("topic", "")).strip()
+        if state.get("template"):
+            config["template"] = state["template"]
+        if state.get("max_images") == 0:
+            config["max_images"] = 0
+        if state.get("no_edit"):
+            args.no_edit = True
+        out_dir.mkdir(parents=True, exist_ok=True)
+        if not topic or not (out_dir / "content_final.json").exists():
+            sys.exit("上次的任务还没走到内容那一步，没法续跑，只能重新开始。")
+        content = json.loads((out_dir / "content_final.json").read_text(encoding="utf-8"))
+        template = load_template(config.get("template", "deep-sea"))
+        apply_image_style(content, template)
+    else:
+        topic = args.topic.strip()
+        if not topic:
+            tf = Path(args.topic_file) if args.topic_file else ROOT / "input" / "topic.txt"
+            if not tf.exists():
+                sys.exit("缺少主题：用 --topic 传入，或在 input/topic.txt 里写主题")
+            topic = tf.read_text(encoding="utf-8").strip()
+        if not topic:
+            sys.exit("主题为空")
+        template = load_template(config.get("template", "deep-sea"))
+        out_dir = Path(args.output) if args.output else ROOT / "output" / "latest"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "state.json").write_text(json.dumps({
+            "topic": topic,
+            "template": config.get("template", "deep-sea"),
+            "max_images": int(config.get("max_images", 3)),
+            "no_edit": bool(args.no_edit),
+            "completed": False,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     run = Run(config)
     log(f"主题：{topic}")
@@ -666,23 +782,28 @@ def main():
     except Exception:
         pass
 
-    # 1. outline
-    brief_file = Path(args.brief) if args.brief else ROOT / "input" / "brief.md"
-    brief = brief_file.read_text(encoding="utf-8").strip() if brief_file.exists() else ""
-    tpl = (ROOT / "prompts" / "outline.md").read_text(encoding="utf-8")
-    outline_prompt = (tpl.replace("{topic}", topic).replace("{content_slides}", str(config["content_slides"]))
-                      .replace("{brief}", brief or "（未提供简报，只有主题）"))
-    raw = ollama_chat(config, outline_prompt)
-    content = normalize_content(parse_json_text(raw), int(config["content_slides"]))
-    (out_dir / "content_original.json").write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
-    run.event("outline_done", slides=len(content["slides"]), title=content["title"], gpu=gpu_stats())
-
-    # 2. rewrite (still text stage, same loaded model)
     rewrite_notes = []
-    if config.get("rewrite", True):
-        content, rewrite_notes = rewrite_content(config, content, run)
-    content = shorten_long_bullets(config, content, run)
-    (out_dir / "content_final.json").write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
+    if resume_dir:
+        run.event("resume_start", out_dir=str(out_dir), slides=len(content["slides"]))
+        log("从上次停下的地方继续：内容不重写，已经有的图直接复用。")
+    else:
+        # 1. outline
+        brief_file = Path(args.brief) if args.brief else ROOT / "input" / "brief.md"
+        brief = brief_file.read_text(encoding="utf-8").strip() if brief_file.exists() else ""
+        tpl = (ROOT / "prompts" / "outline.md").read_text(encoding="utf-8")
+        outline_prompt = (tpl.replace("{topic}", topic).replace("{content_slides}", str(config["content_slides"]))
+                          .replace("{brief}", brief or "（未提供简报，只有主题）"))
+        raw = ollama_chat(config, outline_prompt)
+        content = normalize_content(parse_json_text(raw), int(config["content_slides"]))
+        (out_dir / "content_original.json").write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
+        run.event("outline_done", slides=len(content["slides"]), title=content["title"], gpu=gpu_stats())
+
+        # 2. rewrite (still text stage, same loaded model)
+        if config.get("rewrite", True):
+            content, rewrite_notes = rewrite_content(config, content, run)
+        content = shorten_long_bullets(config, content, run)
+        apply_image_style(content, template)
+        (out_dir / "content_final.json").write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # 3. unload text model before image stage
     stop_ollama(config, run)
@@ -726,6 +847,13 @@ def main():
 
     # 7. report
     write_report(run, config, out_dir, topic, content, rewrite_notes, images, check_res, vision_res, template, edit_notes)
+    try:
+        state_path = out_dir / "state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+        state.update({"completed": True, "deck": str(pptx_path), "updated_at": datetime.now().isoformat(timespec="seconds")})
+        state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
     log(f"完成：{pptx_path}")
     log(f"报告：{out_dir / 'review' / 'report.md'}")
     if not check_res["ok"]:
@@ -733,4 +861,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ThermalPause as e:
+        log(f"已暂停：{e}")
+        sys.exit(2)

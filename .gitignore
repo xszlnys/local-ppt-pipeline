@@ -3,3 +3,4 @@ __pycache__/
 output/
 *.log
 config.local.json
+input/gui/

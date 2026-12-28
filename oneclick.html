@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>做 PPT</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 34px 16px;
+    background: radial-gradient(1200px 600px at 15% -10%, #1b4058 0%, #0c1a27 55%, #08111a 100%);
+    color: #e9f2f8; font: 15px/1.6 "Microsoft YaHei", "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 27px; letter-spacing: .5px; }
+  .sub { color: #9db6c6; margin: 0 0 20px; }
+  .card {
+    background: rgba(247, 251, 253, .97); color: #16232c;
+    border-radius: 16px; padding: 24px; box-shadow: 0 18px 60px rgba(0,0,0,.35);
+  }
+  label { display: block; font-weight: 600; margin: 14px 0 6px; }
+  input[type=text], textarea, select {
+    width: 100%; border: 1px solid #c8d6df; border-radius: 9px;
+    padding: 10px 12px; font: inherit; color: #16232c; background: #fff;
+  }
+  textarea { resize: vertical; min-height: 108px; }
+  .hint { color: #6f8591; font-size: 13px; margin-top: 5px; }
+  .row { display: flex; gap: 14px; }
+  .row > div { flex: 1; }
+  .checks { margin: 16px 0 4px; display: flex; flex-wrap: wrap; gap: 18px; }
+  .checks label { font-weight: 400; margin: 0; display: flex; align-items: center; gap: 7px; }
+  button {
+    border: 0; border-radius: 10px; padding: 11px 20px; font: 600 15px/1.2 inherit;
+    cursor: pointer;
+  }
+  #go { margin-top: 16px; width: 100%; padding: 13px; font-size: 17px; background: #1d5b7c; color: #fff; }
+  #go:hover { background: #174a66; }
+  #go:disabled { opacity: .55; cursor: not-allowed; }
+  #logbox { display: none; margin-top: 18px; }
+  #status { font-weight: 600; margin-bottom: 6px; }
+  #log {
+    background: #0b1720; color: #cfe2ee; border-radius: 10px; padding: 12px;
+    height: 190px; overflow: auto; font: 12px/1.55 Consolas, monospace; white-space: pre-wrap;
+  }
+  #actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  #actions button { background: #e3eef4; color: #163044; }
+  #actions button.primary { background: #1d5b7c; color: #fff; }
+  footer { color: #7f9bad; font-size: 12px; margin-top: 14px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>做 PPT</h1>
+  <p class="sub">填一下，点按钮，剩下的它自己跑。出来的只是草稿，核心观点和最终核对还是你的。</p>
+  <div class="card">
+    <label for="topic">主题</label>
+    <input id="topic" type="text" placeholder="比如：我为什么用本地模型做 PPT">
+    <div class="row">
+      <div>
+        <label for="audience">给谁看 / 场合</label>
+        <input id="audience" type="text" placeholder="比如：给老师汇报 / 同学分享">
+      </div>
+      <div>
+        <label for="template">模板</label>
+        <select id="template">
+          <option value="editorial" selected>编辑部（新）</option>
+          <option value="ink-wash">水墨（宣纸）</option>
+          <option value="deep-sea">深海蓝</option>
+          <option value="warm-paper">暖纸</option>
+          <option value="ink">墨黑</option>
+        </select>
+      </div>
+    </div>
+    <label for="points">你确认过的核心观点</label>
+    <textarea id="points" placeholder="一行一条，不用写完整句子&#10;比如：&#10;本地小模型做日常草稿够用&#10;核心观点和事实核对要自己来"></textarea>
+    <div class="hint">这一栏最值钱。不填也能跑，但会是一份比较泛的草稿。</div>
+    <div class="checks">
+      <label><input id="noimages" type="checkbox" checked> 先只出文字稿（不配图，更快，约半分钟）</label>
+    </div>
+    <button id="go">开始做 PPT</button>
+    <button id="resume" style="display:none; margin-top:10px; width:100%; padding:11px; background:#e3eef4; color:#163044;">继续上次没做完的</button>
+    <div id="logbox">
+      <div id="status">正在准备……</div>
+      <div id="log"></div>
+      <div id="actions" style="display:none">
+        <button id="open-deck" class="primary">打开 PPT</button>
+        <button id="open-report">看审阅报告</button>
+        <button id="open-folder">打开输出文件夹</button>
+      </div>
+    </div>
+  </div>
+  <footer>本地跑，不上传；配图会用显卡，约 2–3 分钟。温度到 80°C 会暂停，等降到 68°C 再继续；做完前关掉也没事，回来点「继续上次没做完的」接着跑。</footer>
+</div>
+<script>
+ const $ = (id) => document.getElementById(id);
+ let timer = null;
+ function showLog() { $('logbox').style.display = 'block'; }
+ function render(s) {
+   const log = $('log');
+   const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
+   log.textContent = (s.log || []).join('\n');
+   if (atBottom) log.scrollTop = log.scrollHeight;
+   $('resume').style.display = (!s.running && s.resumable) ? 'block' : 'none';
+   if (s.running) {
+     $('status').textContent = '正在做，别关这个页面……';
+     $('actions').style.display = 'none';
+   } else if (s.error) {
+     $('status').textContent = '出错了：' + s.error;
+     $('actions').style.display = 'none';
+     $('go').disabled = false;
+   } else if (s.done) {
+     $('status').textContent = '做完了。草稿在下面，记得核对数字和观点。';
+     $('actions').style.display = 'flex';
+     $('go').disabled = false;
+   }
+ }
+ async function poll() {
+   try {
+     const r = await fetch('/api/status', {cache: 'no-store'});
+     const s = await r.json();
+     render(s);
+     if (!s.running) { clearInterval(timer); timer = null; }
+   } catch (e) { $('status').textContent = '连不上本地服务了，刷新页面试试。'; }
+ }
+ $('go').addEventListener('click', async () => {
+   const topic = $('topic').value.trim();
+   if (!topic) { $('topic').focus(); $('status').textContent = '主题还没填。'; showLog(); return; }
+   const payload = {
+     topic,
+     audience: $('audience').value.trim(),
+     goal: '',
+     points: $('points').value,
+     template: $('template').value,
+     noImages: $('noimages').checked
+   };
+   $('go').disabled = true;
+   showLog();
+   $('status').textContent = '正在开始……';
+   $('log').textContent = '';
+   $('actions').style.display = 'none';
+   try {
+     const r = await fetch('/api/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+     const j = await r.json();
+     if (!j.ok) { $('status').textContent = j.error || '没启动起来'; $('go').disabled = false; return; }
+     if (timer) clearInterval(timer);
+     timer = setInterval(poll, 1000);
+     poll();
+   } catch (e) {
+     $('status').textContent = '启动失败：' + e;
+     $('go').disabled = false;
+   }
+ });
+ async function openTarget(target) {
+   await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({target})});
+ }
+ $('resume').addEventListener('click', async () => {
+   $('go').disabled = true;
+   $('resume').disabled = true;
+   showLog();
+   $('status').textContent = '正在接着上次的进度跑……';
+   $('log').textContent = '';
+   $('actions').style.display = 'none';
+   try {
+     const r = await fetch('/api/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({resume: true})});
+     const j = await r.json();
+     if (!j.ok) { $('status').textContent = j.error || '没启动起来'; $('go').disabled = false; $('resume').disabled = false; return; }
+     if (timer) clearInterval(timer);
+     timer = setInterval(poll, 1000);
+     poll();
+   } catch (e) {
+     $('status').textContent = '启动失败：' + e;
+     $('go').disabled = false;
+     $('resume').disabled = false;
+   }
+ });
+ $('open-deck').onclick = () => openTarget('deck');
+ $('open-report').onclick = () => openTarget('report');
+ $('open-folder').onclick = () => openTarget('folder');
+ poll();
+</script>
+</body>
+</html>

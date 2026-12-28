@@ -82,12 +82,55 @@ def _cover_decor(slide, c, decor):
         _oval(slide, 11.2, 4.0, 4.2, 4.2, c["cover_deep"])
 
 
+def _editorial_cover_decor(slide, c, f_head, mark="AI"):
+    """Editorial cover: big mark for editorial; a quiet moon gate + seal for ink-wash."""
+    if not mark:
+        ring = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(8.95), Inches(1.4), Inches(3.4), Inches(3.4))
+        ring.fill.background()
+        ring.line.color.rgb = _rgb(c.get("page_ink", "1F2320"))
+        ring.line.width = Pt(1.25)
+        _rect(slide, 11.25, 4.42, 0.62, 0.62, c["accent"])
+        _textbox(slide, 11.25, 4.42, 0.62, 0.62, "稿", f_head, 22, "FFFFFF",
+                 bold=True, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        return
+    _textbox(slide, 9.15, 1.35, 3.55, 4.0, mark, f_head, 210, c["accent"],
+             bold=True, align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.TOP)
+
+
+def _editorial_statement_slide(prs, blank, slide_data, tpl, page, total):
+    c = tpl["colors"]
+    fonts = tpl.get("fonts", {})
+    f_head = fonts.get("heading", "Noto Serif SC")
+    f_body = fonts.get("body", "Noto Sans SC")
+    s = prs.slides.add_slide(blank)
+    _bg(s, c["cover_bg"])
+    _textbox(s, 0.72, 0.43, 6.5, 0.3, tpl.get("kicker", "LOCAL AI / FIELD NOTE"),
+             f_body, 10, c["cover_foot"])
+    _textbox(s, 10.2, 0.43, 2.4, 0.3, f"{page:02d} / {total:02d}", f_body, 10, c["cover_foot"],
+             align=PP_ALIGN.RIGHT)
+    _rect(s, 0.72, 0.78, 11.89, 0.014, c.get("hairline", "2D3339"))
+
+    heading = (slide_data.get("heading") or "").strip()
+    bullets = [str(b).strip() for b in slide_data.get("bullets", []) if str(b).strip()]
+    h_size = 46 if len(heading) <= 14 else (40 if len(heading) <= 22 else 32)
+    _textbox(s, 0.72, 2.0, 10.8, 2.1, heading, f_head, h_size, c["cover_ink"], bold=True,
+             line_spacing=1.16)
+    if bullets:
+        sub = "    ".join(bullets[:3])
+        _textbox(s, 0.72, 4.65, 10.5, 1.35, sub, f_body, 17, c["cover_sub"], line_spacing=1.4)
+    _rect(s, 0.72, 6.72, 11.89, 0.014, c.get("hairline", "2D3339"))
+    _textbox(s, 0.72, 6.9, 9.0, 0.3, tpl.get("footer", ""), f_body, 9, c["cover_foot"])
+    return s
+
+
 def _statement_slide(prs, blank, content, slide_data, img_path, tpl, template_name, page, total):
     c = tpl["colors"]
     fonts = tpl.get("fonts", {})
     f_head = fonts.get("heading", "Microsoft YaHei")
     f_body = fonts.get("body", "Microsoft YaHei")
     decor = tpl.get("decor", "bubbles")
+    if decor == "editorial":
+        return _editorial_statement_slide(prs, blank, slide_data, tpl, page, total)
 
     s = prs.slides.add_slide(blank)
     _bg(s, c["cover_bg"])
@@ -136,17 +179,29 @@ def build_deck(content, images, out_path, template):
     # ---------- cover ----------
     s = prs.slides.add_slide(blank)
     _bg(s, c["cover_bg"])
-    _cover_decor(s, c, decor)
-    _rect(s, 0.85, 2.05, 0.09, 1.75, c["accent"])
-
     title = content.get("title", "").strip() or "未命名主题"
-    t_size = 44 if len(title) <= 16 else (38 if len(title) <= 24 else 32)
-    _textbox(s, 1.15, 1.95, 10.5, 1.7, title, f_head, t_size, c["cover_ink"], bold=True, line_spacing=1.15)
     subtitle = content.get("subtitle", "").strip()
-    if subtitle:
-        _textbox(s, 1.17, 3.85, 10.2, 0.7, subtitle, f_body, 17, c["cover_sub"])
-    _textbox(s, 1.17, 6.55, 8.5, 0.4, kicker + "  ·  " + template.get("name", ""), f_body, 10.5, c["cover_foot"])
-    _textbox(s, 10.2, 6.55, 1.45, 0.4, f"01 / {total:02d}", f_body, 10.5, c["cover_foot"], align=PP_ALIGN.RIGHT)
+    if decor == "editorial":
+        _textbox(s, 0.72, 0.43, 7.0, 0.3, kicker, f_body, 10, c["cover_foot"])
+        _textbox(s, 10.2, 0.43, 2.4, 0.3, "2026 / DRAFT", f_body, 10, c["cover_foot"], align=PP_ALIGN.RIGHT)
+        _rect(s, 0.72, 0.78, 11.89, 0.014, c.get("hairline", "2D3339"))
+        _editorial_cover_decor(s, c, f_head, template.get("mark", "AI"))
+        t_size = 50 if len(title) <= 12 else (42 if len(title) <= 20 else 34)
+        _textbox(s, 0.72, 1.8, 8.6, 2.6, title, f_head, t_size, c["cover_ink"], bold=True, line_spacing=1.16)
+        if subtitle:
+            _textbox(s, 0.74, 4.65, 8.0, 0.9, subtitle, f_body, 19, c["cover_sub"], line_spacing=1.25)
+        _rect(s, 0.72, 6.72, 11.89, 0.014, c.get("hairline", "2D3339"))
+        _textbox(s, 0.72, 6.9, 8.5, 0.3, kicker + "  ·  " + template.get("name", ""), f_body, 10, c["cover_foot"])
+        _textbox(s, 11.0, 6.9, 1.6, 0.3, f"01 / {total:02d}", f_body, 10, c["cover_foot"], align=PP_ALIGN.RIGHT)
+    else:
+        _cover_decor(s, c, decor)
+        _rect(s, 0.85, 2.05, 0.09, 1.75, c["accent"])
+        t_size = 44 if len(title) <= 16 else (38 if len(title) <= 24 else 32)
+        _textbox(s, 1.15, 1.95, 10.5, 1.7, title, f_head, t_size, c["cover_ink"], bold=True, line_spacing=1.15)
+        if subtitle:
+            _textbox(s, 1.17, 3.85, 10.2, 0.7, subtitle, f_body, 17, c["cover_sub"])
+        _textbox(s, 1.17, 6.55, 8.5, 0.4, kicker + "  ·  " + template.get("name", ""), f_body, 10.5, c["cover_foot"])
+        _textbox(s, 10.2, 6.55, 1.45, 0.4, f"01 / {total:02d}", f_body, 10.5, c["cover_foot"], align=PP_ALIGN.RIGHT)
 
     # ---------- content slides ----------
     for idx, slide_data in enumerate(content["slides"], start=1):
@@ -172,14 +227,23 @@ def build_deck(content, images, out_path, template):
         elif decor == "seal":
             _rect(s, 0, 0, SLIDE_W, 0.06, c["cover_bg"])
             _rect(s, 12.15, 0.5, 0.45, 0.45, c["accent"])
-        else:
+        elif decor != "editorial":
             _rect(s, 0, 0, SLIDE_W, 0.08, c["accent"])
 
         text_left = 0.72 if decor != "bars" else 0.88
-        _textbox(s, text_left, 0.45, 7.0, 0.3, kicker, f_body, 10, c["accent"], bold=True)
-        h_size = 27 if len(heading) <= 20 else (24 if len(heading) <= 30 else 21)
-        _textbox(s, text_left - 0.02, 0.8, 11.9, 0.85, heading, f_head, h_size, c["page_ink"], bold=True)
-        _rect(s, text_left, 1.68, 1.15, 0.05, c["accent"])
+        if decor == "editorial":
+            _textbox(s, 0.72, 0.43, 7.0, 0.3, kicker, f_body, 10, c["page_muted"])
+            _textbox(s, 10.2, 0.43, 2.4, 0.3, f"{idx + 1:02d} / {total:02d}", f_body, 10, c["page_muted"],
+                     align=PP_ALIGN.RIGHT)
+            _rect(s, 0.72, 0.78, 11.89, 0.014, c.get("hairline", "D8D0C2"))
+            h_size = 34 if len(heading) <= 18 else (28 if len(heading) <= 28 else 23)
+            _textbox(s, 0.72, 0.9, 11.8, 0.8, heading, f_head, h_size, c["page_ink"], bold=True)
+            _rect(s, 0.72, 1.64, 1.15, 0.05, c["accent"])
+        else:
+            _textbox(s, text_left, 0.45, 7.0, 0.3, kicker, f_body, 10, c["accent"], bold=True)
+            h_size = 27 if len(heading) <= 20 else (24 if len(heading) <= 30 else 21)
+            _textbox(s, text_left - 0.02, 0.8, 11.9, 0.85, heading, f_head, h_size, c["page_ink"], bold=True)
+            _rect(s, text_left, 1.68, 1.15, 0.05, c["accent"])
 
         if layout == "image_left" and has_img:
             img_box = (0.85, 1.85, 5.2, 4.95)
@@ -196,13 +260,13 @@ def build_deck(content, images, out_path, template):
         tf.clear()
         tf.word_wrap = True
         tf.margin_left = 0; tf.margin_right = 0; tf.margin_top = 0; tf.margin_bottom = 0
-        b_size = 16.5 if img_box else 19
+        b_size = (18 if img_box else 21) if decor == "editorial" else (16.5 if img_box else 19)
         for bi, b in enumerate(bullets):
             p = tf.paragraphs[0] if bi == 0 else tf.add_paragraph()
-            p.space_after = Pt(13 if img_box else 16)
-            p.line_spacing = 1.32
+            p.space_after = Pt(18 if decor == "editorial" and not img_box else (13 if img_box else 16))
+            p.line_spacing = 1.36 if decor == "editorial" else 1.32
             r = p.add_run()
-            r.text = "•  " + b
+            r.text = ("—  " if decor == "editorial" else "•  ") + b
             _set_font(r, f_body, b_size, c["page_ink"])
 
         if img_box:
@@ -218,8 +282,11 @@ def build_deck(content, images, out_path, template):
             except Exception:
                 _textbox(s, 7.6, 3.6, 4.8, 0.6, "[配图缺失]", f_body, 12, c["page_muted"])
 
+        if decor == "editorial":
+            _rect(s, 0.72, 6.78, 11.89, 0.014, c.get("hairline", "D8D0C2"))
         _textbox(s, text_left, 6.95, 9.0, 0.3, footer, f_body, 9, c["page_muted"])
-        _textbox(s, 11.2, 6.95, 1.45, 0.3, f"{idx + 1:02d} / {total:02d}", f_body, 9, c["page_muted"], align=PP_ALIGN.RIGHT)
+        if decor != "editorial":
+            _textbox(s, 11.2, 6.95, 1.45, 0.3, f"{idx + 1:02d} / {total:02d}", f_body, 9, c["page_muted"], align=PP_ALIGN.RIGHT)
 
         try:
             s.notes_slide.notes_text_frame.text = f"配图提示词：{slide_data.get('image_prompt', '') or '（无）'}"

@@ -99,6 +99,10 @@
 
    首次运行时如果本机 8766 端口没有本地生图服务，流水线会自动用 `imagegen_service.py` 在后台拉起它；它会按需启动 ComfyUI。跑完会把 Ollama 模型和 ComfyUI 进程停掉（`config.json` 的 `shutdown_services_after_run`）。
 
+## 懒人入口（本地网页）
+
+不想记命令的话，双击桌面上的 **做PPT** 快捷方式（等价于运行 `oneclick.ps1`），会打开 `http://127.0.0.1:8787/` 的本地网页：填主题、给谁看、核心观点，点「开始做 PPT」，跑完直接点按钮打开 deck 或审阅报告。每次运行的结果单独放在 `output/jobs/<时间>/`，不会覆盖上一次；勾选「先只出文字稿」会跳过配图，几十秒出草稿。网页只监听 `127.0.0.1`，不会上传内容。
+
 ## 输入与输出
 
 **输入**（都在 `input/`）：
@@ -118,7 +122,9 @@
 
 ## 模板系统
 
-- `templates/deep-sea.json`：深蓝封面 + 浅色内容页，青色强调（默认）
+- `templates/editorial.json`：墨黑封面 + 米色纸页，衬线标题与橙色强调（一键界面默认）
+- `templates/ink-wash.json`：宣纸底色 + 墨色楷体标题 + 朱砂点缀，东方水墨留白风；配图提示词会自动追加 `image_style`（宋韵水墨、宣纸、留白、无文字、无清晰人脸）
+- `templates/deep-sea.json`：深蓝封面 + 浅色内容页，青色强调
 - `templates/warm-paper.json`：深棕封面 + 米色内容页，琥珀强调
 - `templates/ink.json`：墨黑封面 + 宣纸内容页，朱砂强调
 - 模板字段：`colors` / `fonts` / `decor`（`bubbles` / `bars` / `seal`）/ `kicker` / `footer`
@@ -140,6 +146,7 @@
 - Ollama 建议：`OLLAMA_NUM_PARALLEL=1`、`OLLAMA_MAX_LOADED_MODELS=1`；阶段切换靠显式 `ollama stop`，不设 `OLLAMA_KEEP_ALIVE=0`（否则每次调用都要重新冷加载，太慢）。
 - ComfyUI 启动参数用 `--lowvram --vram-headroom 2`（由 `imagegen_service.py` 按 `XIAOHUA_VRAM_HEADROOM` 传入，默认 2）。**注意**：本机实测旧的 `--reserve-vram 1.5` 反而把峰值顶到 7600 MiB，已弃用；用 `--vram-headroom` 才把峰值压下来。
 - ComfyUI 一次生成后不会自己放显存，流水线在文本阶段前、生图后都调 `POST /free {"unload_models":true,"free_memory":true}`；结束时关闭 ComfyUI 进程，下次按需拉起。
+- 冷却续跑：温度超过 `temp_limit_c`（默认 80°C）时不再直接跳过剩余配图，而是先 `/free` 卸掉生图模型，等显卡降到 `temp_resume_c`（默认 68°C）以下再继续；等待超过 `cooldown_max_min`（默认 20 分钟）会暂停并保留输出目录。已生成的 `images/slide_XX.png` 会复用，用 `python pipeline.py --resume <输出目录>` 或一键页面的「继续上次没做完的」接着跑。
 - 实时监控：`.\watch_gpu.ps1`（每 2 秒打印利用率 / 显存 / 余量 / 温度；温度 ≥80°C 或余量 <1GB 变黄，≥85°C 或余量 <512MB 变红）。等价于 `nvidia-smi -l 2`。
 - 插电、垫高散热、别放床上；大批量拆小批，跑完关服务。
 

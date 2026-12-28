@@ -1,0 +1,26 @@
+{
+  "name": "水墨",
+  "description": "宣纸底色 + 墨色楷体标题 + 朱砂点缀，疏朗的东方水墨留白",
+  "colors": {
+    "cover_bg": "F4EFE4",
+    "cover_soft": "EAE2D2",
+    "cover_deep": "DED4C2",
+    "cover_ink": "1F2320",
+    "cover_sub": "4A463E",
+    "cover_foot": "7A7265",
+    "page_bg": "F4EFE4",
+    "page_ink": "1F2320",
+    "page_muted": "6B6254",
+    "accent": "A63A24",
+    "hairline": "D8CEBC"
+  },
+  "fonts": {
+    "heading": "KaiTi",
+    "body": "Noto Serif SC"
+  },
+  "decor": "editorial",
+  "mark": "",
+  "kicker": "INK-WASH / 宣纸笔记",
+  "footer": "AI 生成草稿 · 核心观点与数字请人工核对",
+  "image_style": "宋代水墨画风插画，宣纸底色，淡墨晕染，少量赭石与朱砂点缀，大面积留白，无文字、无印章、无清晰人脸"
+}

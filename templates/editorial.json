@@ -1,0 +1,24 @@
+{
+  "name": "编辑部",
+  "description": "墨黑封面 + 米色纸页，衬线标题与橙色强调，模仿杂志排版",
+  "colors": {
+    "cover_bg": "111418",
+    "cover_soft": "1B2026",
+    "cover_deep": "161B20",
+    "cover_ink": "F3EFE6",
+    "cover_sub": "C9C3B5",
+    "cover_foot": "7E8790",
+    "page_bg": "F3EFE6",
+    "page_ink": "15181C",
+    "page_muted": "6B6254",
+    "accent": "E4572E",
+    "hairline": "CBC3B4"
+  },
+  "fonts": {
+    "heading": "Noto Serif SC",
+    "body": "Noto Sans SC"
+  },
+  "decor": "editorial",
+  "kicker": "LOCAL AI / FIELD NOTE",
+  "footer": "AI 生成草稿 · 核心观点与数字请人工核对"
+}
